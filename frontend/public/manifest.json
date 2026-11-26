@@ -1,0 +1,9 @@
+{
+  "name": "Kaveri Snacks Order-to-Audit ERP",
+  "short_name": "Kaveri ERP",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#c2410c",
+  "description": "Mobile field order capture and factory Order-to-Audit ERP for packaged South Indian snacks."
+}
