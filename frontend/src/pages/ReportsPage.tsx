@@ -127,6 +127,22 @@ export function ReportsPage() {
                 <FileSpreadsheet className="w-3.5 h-3.5" /> Ledger .xlsx
               </button>
             )}
+            {tab === "production" && (
+              <button
+                onClick={() => exportReport("production_materials", "xlsx")}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Materials .xlsx
+              </button>
+            )}
+            {tab === "payments" && (
+              <button
+                onClick={() => exportReport("payments_collections", "xlsx")}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Collections .xlsx
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -304,6 +320,85 @@ export function ReportsPage() {
               </tbody>
             </table>
           </div>
+
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
+              <div className="font-bold text-sm mb-2">GSTR-1 B2B (Registered Buyers)</div>
+              {data.gstr1.b2b_registered.length === 0 ? (
+                <div className="text-xs text-slate-500">No B2B invoices in selected period.</div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="border-b text-slate-500">
+                    <tr>
+                      <th className="text-left py-1.5">Invoice</th>
+                      <th className="text-left py-1.5">Buyer / GSTIN</th>
+                      <th className="text-left py-1.5">POS</th>
+                      <th className="text-right py-1.5">Taxable</th>
+                      <th className="text-right py-1.5">IGST/CGST+SGST</th>
+                      <th className="text-right py-1.5">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {data.gstr1.b2b_registered.map((b: any) => (
+                      <tr key={b.invoice_number}>
+                        <td className="py-1.5 font-semibold">{b.invoice_number}</td>
+                        <td className="py-1.5">
+                          <div>{b.recipient_name}</div>
+                          <div className="font-mono text-[10px] text-slate-500">{b.recipient_gstin}</div>
+                        </td>
+                        <td className="py-1.5">{b.place_of_supply}</td>
+                        <td className="py-1.5 text-right">{formatINR(b.taxable_paise)}</td>
+                        <td className="py-1.5 text-right">{formatINR(b.igst_paise + b.cgst_paise + b.sgst_paise)}</td>
+                        <td className="py-1.5 text-right font-semibold">{formatINR(b.total_paise)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
+              <div className="font-bold text-sm mb-2">GSTR-1 B2C (Unregistered) & Credit Notes</div>
+              {data.gstr1.b2c_unregistered.length === 0 && data.gstr1.credit_notes.length === 0 ? (
+                <div className="text-xs text-slate-500">No B2C invoices or credit notes in selected period.</div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="border-b text-slate-500">
+                    <tr>
+                      <th className="text-left py-1.5">Doc No</th>
+                      <th className="text-left py-1.5">Type / Party</th>
+                      <th className="text-left py-1.5">POS / Ref</th>
+                      <th className="text-right py-1.5">Taxable</th>
+                      <th className="text-right py-1.5">GST</th>
+                      <th className="text-right py-1.5">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {data.gstr1.b2c_unregistered.map((b: any) => (
+                      <tr key={b.invoice_number}>
+                        <td className="py-1.5 font-semibold">{b.invoice_number}</td>
+                        <td className="py-1.5">B2C • {b.recipient_name}</td>
+                        <td className="py-1.5">{b.place_of_supply}</td>
+                        <td className="py-1.5 text-right">{formatINR(b.taxable_paise)}</td>
+                        <td className="py-1.5 text-right">{formatINR(b.igst_paise + b.cgst_paise + b.sgst_paise)}</td>
+                        <td className="py-1.5 text-right font-semibold">{formatINR(b.total_paise)}</td>
+                      </tr>
+                    ))}
+                    {data.gstr1.credit_notes.map((cn: any) => (
+                      <tr key={cn.credit_note_number} className="bg-red-50/40 text-red-900">
+                        <td className="py-1.5 font-semibold">{cn.credit_note_number}</td>
+                        <td className="py-1.5">Credit Note ({cn.reason})</td>
+                        <td className="py-1.5">{cn.original_invoice_number}</td>
+                        <td className="py-1.5 text-right">-{formatINR(cn.taxable_paise)}</td>
+                        <td className="py-1.5 text-right">-{formatINR(cn.igst_paise + cn.cgst_paise + cn.sgst_paise)}</td>
+                        <td className="py-1.5 text-right font-semibold">-{formatINR(cn.total_paise)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -375,46 +470,133 @@ export function ReportsPage() {
               </tbody>
             </table>
           </div>
+
+          <div className="bg-white rounded-2xl border overflow-x-auto">
+            <div className="px-4 py-2.5 border-b font-bold text-sm">
+              Stock Ledger Movements ({data.ledger?.length || 0} entries in range)
+            </div>
+            {!data.ledger?.length ? (
+              <div className="p-4 text-xs text-slate-500">No stock movements in selected date range.</div>
+            ) : (
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b text-slate-600">
+                  <tr>
+                    <th className="text-left px-3 py-2">Timestamp</th>
+                    <th className="text-left px-3 py-2">Item</th>
+                    <th className="text-left px-3 py-2">Movement</th>
+                    <th className="text-left px-3 py-2">Batch</th>
+                    <th className="text-right px-3 py-2">Qty Delta</th>
+                    <th className="text-right px-3 py-2">Unit Cost</th>
+                    <th className="text-left px-3 py-2">Source Doc</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {data.ledger.map((e: any) => {
+                    const pos = parseFloat(e.qty_delta) > 0;
+                    return (
+                      <tr key={e.id}>
+                        <td className="px-3 py-2 whitespace-nowrap text-slate-500">{e.created_at.slice(0, 19).replace("T", " ")}</td>
+                        <td className="px-3 py-2 font-medium">{e.item_name}</td>
+                        <td className="px-3 py-2">{e.movement_type}</td>
+                        <td className="px-3 py-2 font-mono text-[11px]">{e.batch_number || "-"}</td>
+                        <td className={`px-3 py-2 text-right font-bold ${pos ? "text-emerald-700" : "text-red-700"}`}>
+                          {pos ? `+${formatQty(e.qty_delta)}` : formatQty(e.qty_delta)} {e.base_unit}
+                        </td>
+                        <td className="px-3 py-2 text-right">{formatINR(e.unit_cost_paise)}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-indigo-700">{e.source_ref}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
       {/* 5. PRODUCTION REPORT */}
       {!loading && tab === "production" && data && (
-        <div className="bg-white rounded-2xl border overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 border-b text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2">Run No</th>
-                <th className="text-left px-3 py-2">Product</th>
-                <th className="text-right px-3 py-2">Expected</th>
-                <th className="text-right px-3 py-2">Actual Good</th>
-                <th className="text-right px-3 py-2">Yield Var %</th>
-                <th className="text-right px-3 py-2">Damaged Pouches</th>
-                <th className="text-right px-3 py-2">Mat+Pkg</th>
-                <th className="text-right px-3 py-2">Overheads</th>
-                <th className="text-right px-3 py-2">Cost / Pkt</th>
-                <th className="text-right px-3 py-2">Margin %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {data.runs.map((r: any) => (
-                <tr key={r.run_id}>
-                  <td className="px-3 py-2 font-semibold">{r.run_number}</td>
-                  <td className="px-3 py-2">{r.product_name}</td>
-                  <td className="px-3 py-2 text-right">{formatQty(r.expected_output_packets)}</td>
-                  <td className="px-3 py-2 text-right font-semibold">{formatQty(r.actual_good_packets)}</td>
-                  <td className={`px-3 py-2 text-right font-bold ${r.yield_variance_flagged ? "text-red-700" : ""}`}>
-                    {r.yield_variance_pct ? `${r.yield_variance_pct}%` : "-"}
-                  </td>
-                  <td className="px-3 py-2 text-right">{formatQty(r.damaged_pouches)}</td>
-                  <td className="px-3 py-2 text-right">{formatINR(r.material_cost_paise + r.packaging_cost_paise)}</td>
-                  <td className="px-3 py-2 text-right">{formatINR(r.overhead_cost_paise)}</td>
-                  <td className="px-3 py-2 text-right font-bold text-brand-700">{formatINR(r.cost_per_packet_paise)}</td>
-                  <td className="px-3 py-2 text-right font-semibold text-emerald-700">{r.margin_pct}%</td>
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border overflow-x-auto">
+            <div className="px-4 py-2.5 border-b font-bold text-sm">Production Runs — Yield, Wastage & Unit Cost</div>
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b text-slate-600">
+                <tr>
+                  <th className="text-left px-3 py-2">Run No</th>
+                  <th className="text-left px-3 py-2">Product</th>
+                  <th className="text-right px-3 py-2">Expected</th>
+                  <th className="text-right px-3 py-2">Actual Good</th>
+                  <th className="text-right px-3 py-2">Yield Var %</th>
+                  <th className="text-right px-3 py-2">Damaged / Scrap</th>
+                  <th className="text-right px-3 py-2">Mat+Pkg</th>
+                  <th className="text-right px-3 py-2">Overheads</th>
+                  <th className="text-right px-3 py-2">Cost / Pkt</th>
+                  <th className="text-right px-3 py-2">Margin %</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {data.runs.map((r: any) => (
+                  <tr key={r.run_id}>
+                    <td className="px-3 py-2 font-semibold">{r.run_number}</td>
+                    <td className="px-3 py-2">{r.product_name}</td>
+                    <td className="px-3 py-2 text-right">{formatQty(r.expected_output_packets)}</td>
+                    <td className="px-3 py-2 text-right font-semibold">{formatQty(r.actual_good_packets)}</td>
+                    <td className={`px-3 py-2 text-right font-bold ${r.yield_variance_flagged ? "text-red-700" : ""}`}>
+                      {r.yield_variance_pct ? `${r.yield_variance_pct}%` : "-"}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {formatQty(r.damaged_pouches)} pcs / {formatQty(r.scrap_kg || "0")} kg
+                    </td>
+                    <td className="px-3 py-2 text-right">{formatINR(r.material_cost_paise + r.packaging_cost_paise)}</td>
+                    <td className="px-3 py-2 text-right">{formatINR(r.overhead_cost_paise)}</td>
+                    <td className="px-3 py-2 text-right font-bold text-brand-700">{formatINR(r.cost_per_packet_paise)}</td>
+                    <td className="px-3 py-2 text-right font-semibold text-emerald-700">{r.margin_pct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="bg-white rounded-2xl border overflow-x-auto">
+            <div className="px-4 py-2.5 border-b font-bold text-sm">
+              Planned vs Actual Material & Packaging Consumption
+            </div>
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b text-slate-600">
+                <tr>
+                  <th className="text-left px-3 py-2">Run No</th>
+                  <th className="text-left px-3 py-2">Material</th>
+                  <th className="text-left px-3 py-2">Role</th>
+                  <th className="text-right px-3 py-2">Planned</th>
+                  <th className="text-right px-3 py-2">Actual</th>
+                  <th className="text-right px-3 py-2">Wastage</th>
+                  <th className="text-right px-3 py-2">Variance %</th>
+                  <th className="text-right px-3 py-2">FIFO Cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {data.runs.flatMap((r: any) =>
+                  (r.materials || []).map((m: any, idx: number) => (
+                    <tr key={`${r.run_id}-${idx}`} className={m.variance_flagged ? "bg-red-50/40" : ""}>
+                      <td className="px-3 py-2 font-semibold">{r.run_number}</td>
+                      <td className="px-3 py-2 font-medium">{m.item_name}</td>
+                      <td className="px-3 py-2 text-slate-500">{m.role.replace("_", " ")}</td>
+                      <td className="px-3 py-2 text-right">{formatQty(m.planned_qty)} {m.unit}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{formatQty(m.actual_qty)} {m.unit}</td>
+                      <td className="px-3 py-2 text-right text-amber-700">
+                        {parseFloat(m.wastage_qty) > 0 ? `${formatQty(m.wastage_qty)} ${m.unit}` : "-"}
+                      </td>
+                      <td className={`px-3 py-2 text-right font-bold ${m.variance_flagged ? "text-red-700" : ""}`}>
+                        {parseFloat(m.variance_pct) > 0 ? `+${m.variance_pct}%` : `${m.variance_pct}%`}
+                        {m.variance_flagged ? " !" : ""}
+                      </td>
+                      <td className="px-3 py-2 text-right">{formatINR(m.fifo_cost_paise)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -462,6 +644,42 @@ export function ReportsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div className="bg-white rounded-2xl border overflow-x-auto">
+            <div className="px-4 py-2.5 border-b font-bold text-sm">
+              Payments & Collections Register ({data.collections?.length || 0} receipts)
+            </div>
+            {!data.collections?.length ? (
+              <div className="p-4 text-xs text-slate-500">No payments recorded in selected date range.</div>
+            ) : (
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b text-slate-600">
+                  <tr>
+                    <th className="text-left px-3 py-2">Payment No</th>
+                    <th className="text-left px-3 py-2">Date</th>
+                    <th className="text-left px-3 py-2">Customer</th>
+                    <th className="text-left px-3 py-2">Invoice No</th>
+                    <th className="text-left px-3 py-2">Mode</th>
+                    <th className="text-left px-3 py-2">Reference</th>
+                    <th className="text-right px-3 py-2">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {data.collections.map((c: any) => (
+                    <tr key={c.payment_id}>
+                      <td className="px-3 py-2 font-semibold">{c.payment_number}</td>
+                      <td className="px-3 py-2">{c.payment_date}</td>
+                      <td className="px-3 py-2">{c.customer_name}</td>
+                      <td className="px-3 py-2 font-mono">{c.invoice_number}</td>
+                      <td className="px-3 py-2">{c.mode}</td>
+                      <td className="px-3 py-2 text-slate-500">{c.reference_no}</td>
+                      <td className="px-3 py-2 text-right font-bold text-emerald-700">{formatINR(c.amount_paise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       )}

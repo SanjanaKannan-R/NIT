@@ -406,6 +406,7 @@ def get_production_report(db: Session, start_date: date | None = None, end_date:
                 "actual_good_packets": str(r.actual_good_packets) if r.actual_good_packets is not None else None,
                 "damaged_pouches": str(r.damaged_pouches),
                 "cartons_used": str(r.cartons_used),
+                "scrap_kg": str(r.scrap_kg),
                 "yield_variance_pct": str(r.yield_variance_pct) if r.yield_variance_pct is not None else None,
                 "yield_variance_flagged": r.yield_variance_flagged,
                 "material_cost_paise": r.material_cost_paise,

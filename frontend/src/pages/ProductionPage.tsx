@@ -40,6 +40,7 @@ export function ProductionPage({ role }: Props) {
   const [purQty, setPurQty] = useState("60");
   const [purUnit, setPurUnit] = useState("kg");
   const [purRateInr, setPurRateInr] = useState("45");
+  const [purGstPct, setPurGstPct] = useState("0");
 
   // Start Run form state
   const [showStartRun, setShowStartRun] = useState(false);
@@ -122,7 +123,7 @@ export function ProductionPage({ role }: Props) {
               qty: purQty,
               unit: purUnit,
               rate_per_base_paise: rupeesInputToPaise(purRateInr),
-              gst_rate_bps: 0,
+              gst_rate_bps: Math.round((parseFloat(purGstPct) || 0) * 100),
             },
           ],
         }),
@@ -324,7 +325,7 @@ export function ProductionPage({ role }: Props) {
       {showPurchase && !isReadOnly && (
         <form onSubmit={submitPurchase} className="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm space-y-3">
           <div className="font-bold text-sm text-slate-900">Record Raw / Packaging Material Purchase</div>
-          <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid sm:grid-cols-3 lg:grid-cols-7 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Supplier</label>
               <select
@@ -401,6 +402,16 @@ export function ProductionPage({ role }: Props) {
                 onChange={(e) => setPurRateInr(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                 required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">GST %</label>
+              <input
+                type="number"
+                step="0.1"
+                value={purGstPct}
+                onChange={(e) => setPurGstPct(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
             </div>
           </div>

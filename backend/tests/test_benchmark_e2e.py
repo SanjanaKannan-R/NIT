@@ -204,7 +204,17 @@ def test_section_5_benchmark_end_to_end(client):
     assert owner_dash.status_code == 200
     assert owner_dash.json()["total_outstanding_paise"] == 387500
 
-    for rep_type in ["sales", "gst", "purchases", "stock_summary", "stock_ledger", "production", "payments"]:
+    for rep_type in [
+        "sales",
+        "gst",
+        "purchases",
+        "stock_summary",
+        "stock_ledger",
+        "production",
+        "production_materials",
+        "payments",
+        "payments_collections",
+    ]:
         xlsx_r = client.get(f"/api/reports/export/{rep_type}?fmt=xlsx", headers=auditor_hdr)
         assert xlsx_r.status_code == 200
         assert xlsx_r.content[:2] == b"PK"
@@ -215,6 +225,47 @@ def test_section_5_benchmark_end_to_end(client):
         pdf_r = client.get(f"/api/reports/export/{rep_type}?fmt=pdf", headers=auditor_hdr)
         assert pdf_r.status_code == 200
         assert pdf_r.content[:4] == b"%PDF"
+
+    prod_rep = client.get("/api/reports/production", headers=auditor_hdr)
+    assert prod_rep.status_code == 200
+    assert Decimal(prod_rep.json()["runs"][0]["scrap_kg"]) == Decimal("0")
+    assert len(prod_rep.json()["runs"][0]["materials"]) == 5
+
+    # Verify creating a second pack size (500 g) sharing the MURUKKU_TRADITIONAL recipe group
+    fg_500 = client.post(
+        "/api/masters/items",
+        headers=admin_hdr,
+        json={
+            "sku": "FG-MURUKKU-500",
+            "name": "Murukku 500 g",
+            "category": "FINISHED_GOOD",
+            "base_unit": "packet",
+            "pack_weight_grams": 500,
+            "packets_per_carton": 10,
+            "hsn_code": "21069099",
+            "gst_rate_bps": 500,
+            "selling_price_paise": 11500,
+        },
+    )
+    assert fg_500.status_code == 201
+    bom_500 = client.post(
+        "/api/masters/boms",
+        headers=admin_hdr,
+        json={
+            "code": "BOM-MURUKKU-500",
+            "name": "Murukku 500 g (80-Packet Batch)",
+            "recipe_group": "MURUKKU_TRADITIONAL",
+            "finished_item_id": fg_500.json()["id"],
+            "expected_yield_packets": "80",
+            "variance_tolerance_bps": 300,
+            "lines": [
+                {"item_id": flour_id, "qty_per_batch": "40", "unit": "kg", "line_type": "RAW_MATERIAL"},
+                {"item_id": oil_id, "qty_per_batch": "10", "unit": "litre", "line_type": "RAW_MATERIAL"},
+            ],
+        },
+    )
+    assert bom_500.status_code == 201
+    assert bom_500.json()["recipe_group"] == "MURUKKU_TRADITIONAL"
 
     inv_pdf = client.get(f"/api/invoices/{inv_a['invoice_id']}/pdf", headers=admin_hdr)
     assert inv_pdf.status_code == 200

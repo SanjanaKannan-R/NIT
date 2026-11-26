@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { BOM, Customer, Item, Supplier } from "../types";
 import { formatINR, formatQty, rupeesInputToPaise } from "../utils/format";
+
+interface BomLineDraft {
+  item_id: string;
+  qty_per_batch: string;
+  unit: string;
+  line_type: "RAW_MATERIAL" | "PACKAGING";
+}
 
 export function MastersPage() {
   const [tab, setTab] = useState<"items" | "boms" | "customers" | "suppliers">("boms");
@@ -10,7 +17,7 @@ export function MastersPage() {
   const [boms, setBoms] = useState<BOM[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Add Customer form
   const [showAddCust, setShowAddCust] = useState(false);
@@ -27,7 +34,33 @@ export function MastersPage() {
   const [itemName, setItemName] = useState("");
   const [itemCat, setItemCat] = useState<"FINISHED_GOOD" | "RAW_MATERIAL" | "PACKAGING">("FINISHED_GOOD");
   const [itemUnit, setItemUnit] = useState("packet");
+  const [itemHsn, setItemHsn] = useState("21069099");
+  const [itemGstPct, setItemGstPct] = useState("5");
+  const [itemPackWeight, setItemPackWeight] = useState("500");
+  const [itemPktsPerCarton, setItemPktsPerCarton] = useState("10");
   const [itemPriceInr, setItemPriceInr] = useState("115");
+  const [itemStdCostInr, setItemStdCostInr] = useState("");
+  const [itemReorder, setItemReorder] = useState("25");
+  const [itemShelfLife, setItemShelfLife] = useState("45");
+
+  // Add Supplier form
+  const [showAddSup, setShowAddSup] = useState(false);
+  const [supName, setSupName] = useState("");
+  const [supGstin, setSupGstin] = useState("");
+  const [supStateName, setSupStateName] = useState("Tamil Nadu");
+  const [supStateCode, setSupStateCode] = useState("33");
+  const [supPhone, setSupPhone] = useState("");
+  const [supAddress, setSupAddress] = useState("");
+
+  // Add BOM form
+  const [showAddBom, setShowAddBom] = useState(false);
+  const [bomCode, setBomCode] = useState("");
+  const [bomName, setBomName] = useState("");
+  const [bomRecipeGroup, setBomRecipeGroup] = useState("MURUKKU_TRADITIONAL");
+  const [bomFinishedId, setBomFinishedId] = useState<string>("");
+  const [bomYield, setBomYield] = useState("80");
+  const [bomTolerancePct, setBomTolerancePct] = useState("3");
+  const [bomLines, setBomLines] = useState<BomLineDraft[]>([]);
 
   async function loadAll() {
     const [it, bm, cu, su] = await Promise.all([
@@ -40,6 +73,19 @@ export function MastersPage() {
     setBoms(bm);
     setCustomers(cu);
     setSuppliers(su);
+
+    const fgList = it.filter((i) => i.category === "FINISHED_GOOD");
+    if (!bomFinishedId && fgList.length > 0) {
+      setBomFinishedId(String(fgList[0].id));
+    }
+    if (bomLines.length === 0) {
+      const rmFirst = it.find((i) => i.category === "RAW_MATERIAL");
+      if (rmFirst) {
+        setBomLines([
+          { item_id: String(rmFirst.id), qty_per_batch: "40", unit: rmFirst.base_unit, line_type: "RAW_MATERIAL" },
+        ]);
+      }
+    }
   }
 
   useEffect(() => {
@@ -48,43 +94,138 @@ export function MastersPage() {
 
   async function createCustomer(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest("/api/masters/customers", {
-      method: "POST",
-      body: JSON.stringify({
-        name: custName,
-        customer_type: custType,
-        gstin: custGstin || null,
-        state_name: custStateName,
-        state_code: custStateCode,
-        phone: custPhone || null,
-      }),
-    });
-    setMsg(`Customer '${custName}' added.`);
-    setShowAddCust(false);
-    setCustName("");
-    await loadAll();
+    setBanner(null);
+    try {
+      await apiRequest("/api/masters/customers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: custName,
+          customer_type: custType,
+          gstin: custGstin || null,
+          state_name: custStateName,
+          state_code: custStateCode,
+          phone: custPhone || null,
+        }),
+      });
+      setBanner({ type: "ok", text: `Customer '${custName}' added.` });
+      setShowAddCust(false);
+      setCustName("");
+      setCustGstin("");
+      setCustPhone("");
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to add customer" });
+    }
   }
 
   async function createItem(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest("/api/masters/items", {
-      method: "POST",
-      body: JSON.stringify({
-        sku: itemSku,
-        name: itemName,
-        category: itemCat,
-        base_unit: itemUnit,
-        selling_price_paise: itemCat === "FINISHED_GOOD" ? rupeesInputToPaise(itemPriceInr) : null,
-        gst_rate_bps: 500,
-        hsn_code: "21069099",
-        packets_per_carton: itemCat === "FINISHED_GOOD" ? 20 : null,
-      }),
-    });
-    setMsg(`Item '${itemName}' (${itemSku}) created.`);
-    setShowAddItem(false);
-    setItemSku("");
-    setItemName("");
-    await loadAll();
+    setBanner(null);
+    try {
+      await apiRequest("/api/masters/items", {
+        method: "POST",
+        body: JSON.stringify({
+          sku: itemSku.trim(),
+          name: itemName.trim(),
+          category: itemCat,
+          base_unit: itemUnit.trim(),
+          pack_weight_grams: itemCat === "FINISHED_GOOD" && itemPackWeight ? Number(itemPackWeight) : null,
+          packets_per_carton: itemCat !== "RAW_MATERIAL" && itemPktsPerCarton ? Number(itemPktsPerCarton) : null,
+          hsn_code: itemHsn.trim() || "21069099",
+          gst_rate_bps: Math.round((parseFloat(itemGstPct) || 0) * 100),
+          selling_price_paise: itemCat === "FINISHED_GOOD" && itemPriceInr ? rupeesInputToPaise(itemPriceInr) : null,
+          standard_cost_paise: itemStdCostInr ? rupeesInputToPaise(itemStdCostInr) : null,
+          reorder_level: itemReorder || "0",
+          shelf_life_days: itemShelfLife ? Number(itemShelfLife) : null,
+        }),
+      });
+      setBanner({ type: "ok", text: `Item '${itemName}' (${itemSku}) created.` });
+      setShowAddItem(false);
+      setItemSku("");
+      setItemName("");
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to create item" });
+    }
+  }
+
+  async function createSupplier(e: React.FormEvent) {
+    e.preventDefault();
+    setBanner(null);
+    try {
+      await apiRequest("/api/masters/suppliers", {
+        method: "POST",
+        body: JSON.stringify({
+          name: supName.trim(),
+          gstin: supGstin.trim() || null,
+          state_name: supStateName.trim(),
+          state_code: supStateCode.trim(),
+          phone: supPhone.trim() || null,
+          address: supAddress.trim() || null,
+        }),
+      });
+      setBanner({ type: "ok", text: `Supplier '${supName}' added.` });
+      setShowAddSup(false);
+      setSupName("");
+      setSupGstin("");
+      setSupPhone("");
+      setSupAddress("");
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to add supplier" });
+    }
+  }
+
+  async function createBom(e: React.FormEvent) {
+    e.preventDefault();
+    setBanner(null);
+    if (!bomFinishedId || bomLines.length === 0) {
+      setBanner({ type: "err", text: "Select a finished product and add at least one BOM line." });
+      return;
+    }
+    try {
+      await apiRequest("/api/masters/boms", {
+        method: "POST",
+        body: JSON.stringify({
+          code: bomCode.trim(),
+          name: bomName.trim(),
+          recipe_group: bomRecipeGroup.trim() || "DEFAULT",
+          finished_item_id: Number(bomFinishedId),
+          expected_yield_packets: bomYield,
+          variance_tolerance_bps: Math.round((parseFloat(bomTolerancePct) || 3) * 100),
+          lines: bomLines.map((ln) => ({
+            item_id: Number(ln.item_id),
+            qty_per_batch: ln.qty_per_batch,
+            unit: ln.unit.trim(),
+            line_type: ln.line_type,
+          })),
+        }),
+      });
+      setBanner({ type: "ok", text: `BOM '${bomName}' (${bomCode}) created.` });
+      setShowAddBom(false);
+      setBomCode("");
+      setBomName("");
+      await loadAll();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to create BOM" });
+    }
+  }
+
+  const finishedItems = items.filter((i) => i.category === "FINISHED_GOOD");
+  const componentItems = items.filter((i) => i.category !== "FINISHED_GOOD");
+
+  function addBomLineRow() {
+    const fallback = componentItems[0];
+    if (!fallback) return;
+    setBomLines((prev) => [
+      ...prev,
+      {
+        item_id: String(fallback.id),
+        qty_per_batch: "1",
+        unit: fallback.base_unit,
+        line_type: fallback.category === "PACKAGING" ? "PACKAGING" : "RAW_MATERIAL",
+      },
+    ]);
   }
 
   return (
@@ -92,7 +233,7 @@ export function MastersPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Master Data (BOMs, Products, Customers & Suppliers)</h1>
-          <p className="text-xs text-slate-500">Manage Bills of Materials, HSN/GST rates, price lists, and GSTIN masters.</p>
+          <p className="text-xs text-slate-500">Manage Bills of Materials, HSN/GST rates, pack sizes, customers, and suppliers.</p>
         </div>
 
         <div className="flex gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
@@ -110,10 +251,162 @@ export function MastersPage() {
         </div>
       </div>
 
-      {msg && <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2 text-sm">{msg}</div>}
+      {banner && (
+        <div
+          className={`rounded-xl px-4 py-2 text-sm border ${
+            banner.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-red-50 border-red-200 text-red-800"
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
 
       {tab === "boms" && (
         <div className="space-y-3">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setShowAddBom((v) => !v)}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 text-white"
+            >
+              <Plus className="w-3.5 h-3.5" /> Create BOM Recipe
+            </button>
+          </div>
+
+          {showAddBom && (
+            <form onSubmit={createBom} className="bg-white rounded-2xl border border-brand-200 p-4 space-y-3">
+              <div className="font-bold text-sm text-slate-900">New Bill of Materials (BOM)</div>
+              <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">BOM Code</label>
+                  <input value={bomCode} onChange={(e) => setBomCode(e.target.value)} placeholder="BOM-MURUKKU-500" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">BOM Name</label>
+                  <input value={bomName} onChange={(e) => setBomName(e.target.value)} placeholder="Murukku 500 g (80-Pkt)" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Recipe Group</label>
+                  <input value={bomRecipeGroup} onChange={(e) => setBomRecipeGroup(e.target.value)} placeholder="MURUKKU_TRADITIONAL" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Finished Product</label>
+                  <select value={bomFinishedId} onChange={(e) => setBomFinishedId(e.target.value)} className="w-full rounded-lg border px-2.5 py-1.5" required>
+                    {finishedItems.map((fi) => (
+                      <option key={fi.id} value={fi.id}>
+                        {fi.name} ({fi.sku})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Expected Yield (Pkts)</label>
+                  <input type="number" step="0.01" value={bomYield} onChange={(e) => setBomYield(e.target.value)} className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Tolerance (%)</label>
+                  <input type="number" step="0.1" value={bomTolerancePct} onChange={(e) => setBomTolerancePct(e.target.value)} className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700">Raw & Packaging Components per Batch</span>
+                  <button type="button" onClick={addBomLineRow} className="text-xs font-semibold text-brand-700 hover:underline">
+                    + Add Component
+                  </button>
+                </div>
+                {bomLines.map((ln, idx) => (
+                  <div key={idx} className="grid sm:grid-cols-5 gap-2 items-center text-xs">
+                    <select
+                      value={ln.item_id}
+                      onChange={(e) => {
+                        const chosen = componentItems.find((x) => String(x.id) === e.target.value);
+                        setBomLines((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? {
+                                  ...row,
+                                  item_id: e.target.value,
+                                  unit: chosen ? chosen.base_unit : row.unit,
+                                  line_type: chosen?.category === "PACKAGING" ? "PACKAGING" : "RAW_MATERIAL",
+                                }
+                              : row
+                          )
+                        );
+                      }}
+                      className="sm:col-span-2 rounded-lg border px-2.5 py-1.5"
+                    >
+                      {componentItems.map((ci) => (
+                        <option key={ci.id} value={ci.id}>
+                          {ci.name} ({ci.sku})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={ln.line_type}
+                      onChange={(e) =>
+                        setBomLines((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, line_type: e.target.value as "RAW_MATERIAL" | "PACKAGING" } : row
+                          )
+                        )
+                      }
+                      className="rounded-lg border px-2.5 py-1.5"
+                    >
+                      <option value="RAW_MATERIAL">RAW_MATERIAL</option>
+                      <option value="PACKAGING">PACKAGING</option>
+                    </select>
+                    <input
+                      type="number"
+                      step="0.001"
+                      value={ln.qty_per_batch}
+                      onChange={(e) =>
+                        setBomLines((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, qty_per_batch: e.target.value } : row))
+                        )
+                      }
+                      placeholder="Qty"
+                      className="rounded-lg border px-2.5 py-1.5"
+                      required
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        value={ln.unit}
+                        onChange={(e) =>
+                          setBomLines((prev) =>
+                            prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row))
+                          )
+                        }
+                        placeholder="Unit"
+                        className="w-full rounded-lg border px-2.5 py-1.5"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBomLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                        title="Remove line"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowAddBom(false)} className="px-3 py-1.5 text-xs border rounded-lg">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-1.5 text-xs font-semibold bg-brand-600 text-white rounded-lg">
+                  Save BOM Recipe
+                </button>
+              </div>
+            </form>
+          )}
+
           {boms.map((b) => (
             <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
               <div className="flex flex-wrap justify-between gap-2">
@@ -164,18 +457,78 @@ export function MastersPage() {
             </button>
           </div>
           {showAddItem && (
-            <form onSubmit={createItem} className="bg-white rounded-2xl border border-brand-200 p-4 grid sm:grid-cols-5 gap-3">
-              <input value={itemSku} onChange={(e) => setItemSku(e.target.value)} placeholder="SKU (e.g. FG-MRK-500)" className="rounded-lg border px-2.5 py-1.5 text-xs" required />
-              <input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Name (e.g. Murukku 500 g)" className="rounded-lg border px-2.5 py-1.5 text-xs" required />
-              <select value={itemCat} onChange={(e) => setItemCat(e.target.value as typeof itemCat)} className="rounded-lg border px-2.5 py-1.5 text-xs">
-                <option value="FINISHED_GOOD">FINISHED_GOOD</option>
-                <option value="RAW_MATERIAL">RAW_MATERIAL</option>
-                <option value="PACKAGING">PACKAGING</option>
-              </select>
-              <input value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="Base unit (packet/kg)" className="rounded-lg border px-2.5 py-1.5 text-xs" required />
-              <div className="flex gap-2">
-                <input type="number" value={itemPriceInr} onChange={(e) => setItemPriceInr(e.target.value)} placeholder="Sell ₹" className="w-24 rounded-lg border px-2.5 py-1.5 text-xs" />
-                <button type="submit" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">Save</button>
+            <form onSubmit={createItem} className="bg-white rounded-2xl border border-brand-200 p-4 space-y-3 text-xs">
+              <div className="font-bold text-sm text-slate-900">New Product / Material SKU</div>
+              <div className="grid sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">SKU</label>
+                  <input value={itemSku} onChange={(e) => setItemSku(e.target.value)} placeholder="FG-MURUKKU-500" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-600 mb-1">Name</label>
+                  <input value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Murukku 500 g" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Category</label>
+                  <select
+                    value={itemCat}
+                    onChange={(e) => {
+                      const cat = e.target.value as typeof itemCat;
+                      setItemCat(cat);
+                      if (cat === "FINISHED_GOOD") setItemUnit("packet");
+                      else if (cat === "PACKAGING") setItemUnit("piece");
+                      else setItemUnit("kg");
+                    }}
+                    className="w-full rounded-lg border px-2.5 py-1.5"
+                  >
+                    <option value="FINISHED_GOOD">FINISHED_GOOD</option>
+                    <option value="RAW_MATERIAL">RAW_MATERIAL</option>
+                    <option value="PACKAGING">PACKAGING</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Base Unit</label>
+                  <input value={itemUnit} onChange={(e) => setItemUnit(e.target.value)} placeholder="packet / kg / litre / piece" className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">HSN Code</label>
+                  <input value={itemHsn} onChange={(e) => setItemHsn(e.target.value)} className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">GST %</label>
+                  <input type="number" step="0.1" value={itemGstPct} onChange={(e) => setItemGstPct(e.target.value)} className="w-full rounded-lg border px-2.5 py-1.5" required />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Pack Weight (g)</label>
+                  <input type="number" value={itemPackWeight} onChange={(e) => setItemPackWeight(e.target.value)} placeholder="200 / 500" className="w-full rounded-lg border px-2.5 py-1.5" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Pkts / Carton</label>
+                  <input type="number" value={itemPktsPerCarton} onChange={(e) => setItemPktsPerCarton(e.target.value)} placeholder="20" className="w-full rounded-lg border px-2.5 py-1.5" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Selling Price (₹)</label>
+                  <input type="number" step="0.01" value={itemPriceInr} onChange={(e) => setItemPriceInr(e.target.value)} disabled={itemCat !== "FINISHED_GOOD"} className="w-full rounded-lg border px-2.5 py-1.5 disabled:bg-slate-100" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Std Cost (₹)</label>
+                  <input type="number" step="0.01" value={itemStdCostInr} onChange={(e) => setItemStdCostInr(e.target.value)} placeholder="Optional" className="w-full rounded-lg border px-2.5 py-1.5" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Reorder / Shelf (d)</label>
+                  <div className="flex gap-1.5">
+                    <input type="number" step="0.1" value={itemReorder} onChange={(e) => setItemReorder(e.target.value)} title="Reorder level" className="w-1/2 rounded-lg border px-2 py-1.5" />
+                    <input type="number" value={itemShelfLife} onChange={(e) => setItemShelfLife(e.target.value)} title="Shelf life days" className="w-1/2 rounded-lg border px-2 py-1.5" />
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowAddItem(false)} className="px-3 py-1.5 text-xs border rounded-lg">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">
+                  Save Item
+                </button>
               </div>
             </form>
           )}
@@ -188,7 +541,9 @@ export function MastersPage() {
                   <th className="text-left px-3 py-2.5">Category</th>
                   <th className="text-left px-3 py-2.5">HSN</th>
                   <th className="text-right px-3 py-2.5">GST %</th>
+                  <th className="text-right px-3 py-2.5">Pack / Ctn</th>
                   <th className="text-right px-3 py-2.5">Selling Price</th>
+                  <th className="text-right px-3 py-2.5">Reorder</th>
                   <th className="text-right px-3 py-2.5">Ledger Stock</th>
                 </tr>
               </thead>
@@ -200,7 +555,12 @@ export function MastersPage() {
                     <td className="px-3 py-2">{i.category}</td>
                     <td className="px-3 py-2 font-mono">{i.hsn_code}</td>
                     <td className="px-3 py-2 text-right">{(i.gst_rate_bps / 100).toFixed(1)}%</td>
+                    <td className="px-3 py-2 text-right text-slate-500">
+                      {i.pack_weight_grams ? `${i.pack_weight_grams}g` : "-"}
+                      {i.packets_per_carton ? ` / ${i.packets_per_carton}` : ""}
+                    </td>
                     <td className="px-3 py-2 text-right">{i.selling_price_paise ? formatINR(i.selling_price_paise) : "-"}</td>
+                    <td className="px-3 py-2 text-right">{formatQty(i.reorder_level)} {i.base_unit}</td>
                     <td className="px-3 py-2 text-right font-semibold">{formatQty(i.current_balance)} {i.base_unit}</td>
                   </tr>
                 ))}
@@ -230,7 +590,10 @@ export function MastersPage() {
               <input value={custGstin} onChange={(e) => setCustGstin(e.target.value)} placeholder="GSTIN (optional)" className="rounded-lg border px-2.5 py-1.5 text-xs" />
               <input value={custStateName} onChange={(e) => setCustStateName(e.target.value)} placeholder="State Name" className="rounded-lg border px-2.5 py-1.5 text-xs" required />
               <input value={custStateCode} onChange={(e) => setCustStateCode(e.target.value)} placeholder="State Code (33/29)" className="rounded-lg border px-2.5 py-1.5 text-xs" required />
-              <button type="submit" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">Save</button>
+              <div className="flex gap-1.5">
+                <input value={custPhone} onChange={(e) => setCustPhone(e.target.value)} placeholder="Phone" className="w-full rounded-lg border px-2.5 py-1.5 text-xs" />
+                <button type="submit" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">Save</button>
+              </div>
             </form>
           )}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
@@ -261,29 +624,54 @@ export function MastersPage() {
       )}
 
       {tab === "suppliers" && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 border-b text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2.5">Supplier Name</th>
-                <th className="text-left px-3 py-2.5">GSTIN</th>
-                <th className="text-left px-3 py-2.5">State</th>
-                <th className="text-left px-3 py-2.5">Phone</th>
-                <th className="text-left px-3 py-2.5">Address</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {suppliers.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-3 py-2 font-semibold">{s.name}</td>
-                  <td className="px-3 py-2 font-mono">{s.gstin || "-"}</td>
-                  <td className="px-3 py-2">{s.state_name} ({s.state_code})</td>
-                  <td className="px-3 py-2">{s.phone || "-"}</td>
-                  <td className="px-3 py-2 text-slate-600">{s.address || "-"}</td>
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setShowAddSup((v) => !v)}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 text-white"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Supplier
+            </button>
+          </div>
+
+          {showAddSup && (
+            <form onSubmit={createSupplier} className="bg-white rounded-2xl border border-brand-200 p-4 grid sm:grid-cols-6 gap-2 text-xs">
+              <input value={supName} onChange={(e) => setSupName(e.target.value)} placeholder="Supplier Name" className="rounded-lg border px-2.5 py-1.5" required />
+              <input value={supGstin} onChange={(e) => setSupGstin(e.target.value)} placeholder="GSTIN (optional)" className="rounded-lg border px-2.5 py-1.5" />
+              <input value={supStateName} onChange={(e) => setSupStateName(e.target.value)} placeholder="State Name" className="rounded-lg border px-2.5 py-1.5" required />
+              <input value={supStateCode} onChange={(e) => setSupStateCode(e.target.value)} placeholder="State Code (33)" className="rounded-lg border px-2.5 py-1.5" required />
+              <input value={supPhone} onChange={(e) => setSupPhone(e.target.value)} placeholder="Phone" className="rounded-lg border px-2.5 py-1.5" />
+              <div className="flex gap-1.5">
+                <input value={supAddress} onChange={(e) => setSupAddress(e.target.value)} placeholder="Address" className="w-full rounded-lg border px-2.5 py-1.5" />
+                <button type="submit" className="px-3 py-1.5 rounded-lg bg-brand-600 text-white font-semibold">Save</button>
+              </div>
+            </form>
+          )}
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b text-slate-600">
+                <tr>
+                  <th className="text-left px-3 py-2.5">Supplier Name</th>
+                  <th className="text-left px-3 py-2.5">GSTIN</th>
+                  <th className="text-left px-3 py-2.5">State</th>
+                  <th className="text-left px-3 py-2.5">Phone</th>
+                  <th className="text-left px-3 py-2.5">Address</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {suppliers.map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-3 py-2 font-semibold">{s.name}</td>
+                    <td className="px-3 py-2 font-mono">{s.gstin || "-"}</td>
+                    <td className="px-3 py-2">{s.state_name} ({s.state_code})</td>
+                    <td className="px-3 py-2">{s.phone || "-"}</td>
+                    <td className="px-3 py-2 text-slate-600">{s.address || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
