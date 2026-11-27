@@ -76,7 +76,7 @@ export function SalesmanMobilePage({ user, activeTab, offlineSimulated, onQueueC
     refreshQueueState();
     if (!getStoredToken()) return;
     if (isOffline) {
-      const cached = loadCachedSalesCatalog();
+      const cached = loadCachedSalesCatalog(user.username);
       if (cached.customers.length) setCustomers(cached.customers);
       if (cached.items.length) setItems(cached.items);
       return;
@@ -93,13 +93,13 @@ export function SalesmanMobilePage({ user, activeTab, offlineSimulated, onQueueC
       setItems(itemData);
       setOrders(ordData);
       setCustomerSales(summaryData);
-      cacheSalesCatalog(custData, itemData);
+      cacheSalesCatalog(user.username, custData, itemData);
       if (!selectedCustomerId && custData.length > 0) {
         const assigned = custData.find((c) => c.assigned_salesman_id === user.id);
         setSelectedCustomerId(assigned ? assigned.id : custData[0].id);
       }
     } catch {
-      const cached = loadCachedSalesCatalog();
+      const cached = loadCachedSalesCatalog(user.username);
       setCustomers(cached.customers);
       setItems(cached.items);
     }

@@ -4,6 +4,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.auth import login_rate_limiter
 from app.database import Base, get_db
 from app.main import app
 from app.seed import seed_database
@@ -25,6 +26,7 @@ def db_session():
         cur.close()
 
     Base.metadata.create_all(bind=engine)
+    login_rate_limiter.clear_all()
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
     db = TestingSession()
     seed_database(db, reset=False)

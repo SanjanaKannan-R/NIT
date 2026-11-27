@@ -150,11 +150,15 @@ def create_sales_order(
             select(SalesOrder).where(SalesOrder.client_order_id == client_order_id)
         ).scalar_one_or_none()
         if existing is not None:
+            if user.role == "salesman" and existing.salesman_id != user.id:
+                raise ValueError("Order conflict: client_order_id belongs to another salesman")
             return existing, False
 
     customer = db.get(Customer, customer_id)
     if not customer:
         raise ValueError("Customer not found")
+    if user.role == "salesman" and customer.assigned_salesman_id not in (None, user.id):
+        raise ValueError("Customer is not assigned to this salesman")
     if not lines:
         raise ValueError("Order must contain at least one line item")
 
@@ -184,11 +188,16 @@ def create_sales_order(
             raise ValueError("Order quantity must be positive")
         unit_in = ln.get("unit") or "packet"
         qty_packets = convert_to_base_unit(qty_in, unit_in, "packet", item.packets_per_carton)
-        unit_price = (
-            int(ln["unit_price_paise"])
-            if ln.get("unit_price_paise") is not None
-            else resolve_customer_price_paise(db, customer.id, item, qty_packets)
-        )
+        if user.role == "salesman":
+            if ln.get("unit_price_paise") is not None:
+                raise ValueError("Salesmen cannot override official price list rates")
+            unit_price = resolve_customer_price_paise(db, customer.id, item, qty_packets)
+        else:
+            unit_price = (
+                int(ln["unit_price_paise"])
+                if ln.get("unit_price_paise") is not None
+                else resolve_customer_price_paise(db, customer.id, item, qty_packets)
+            )
         db.add(
             SalesOrderLine(
                 order_id=order.id,

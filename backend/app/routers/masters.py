@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, record_audit, require_roles
@@ -77,6 +77,8 @@ def list_customers(
     user: User = Depends(get_current_user),
 ):
     stmt = select(Customer).order_by(Customer.name)
+    if user.role == "salesman":
+        stmt = stmt.where(or_(Customer.assigned_salesman_id == user.id, Customer.assigned_salesman_id.is_(None)))
     customers = db.execute(stmt).scalars().all()
     prices = db.execute(select(CustomerPrice).where(CustomerPrice.is_active.is_(True))).scalars().all()
     price_map: dict[int, list[dict]] = {}

@@ -324,7 +324,7 @@ export function AdminBillingPage({ role }: Props) {
                   <a
                     href={whatsappShareUrl(inv)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
                   >
                     <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Share

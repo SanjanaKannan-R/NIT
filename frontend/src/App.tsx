@@ -10,7 +10,7 @@ import {
   Receipt,
   TrendingUp,
 } from "lucide-react";
-import { clearAuthSession, getStoredToken, getStoredUser } from "./api/client";
+import { getStoredToken, getStoredUser, logoutSession } from "./api/client";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout, NavItem } from "./components/Layout";
 import { loadOfflineQueue } from "./offline/queue";
@@ -90,7 +90,7 @@ export function App() {
   const currentTab = navItems.some((n) => n.id === activeTab) ? activeTab : navItems[0].id;
 
   function handleLogout() {
-    clearAuthSession();
+    void logoutSession();
     setUser(null);
     setOfflineSimulated(false);
   }

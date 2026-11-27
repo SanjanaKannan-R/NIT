@@ -122,10 +122,17 @@ def start_production_run(
     db.add(run)
     db.flush()
 
+    valid_rm_ids = {ln.item_id for ln in bom.lines if ln.line_type == "RAW_MATERIAL"}
     override_map: dict[int, tuple[Decimal, str]] = {}
     if raw_material_issues:
         for entry in raw_material_issues:
-            override_map[int(entry["item_id"])] = (to_decimal(entry["qty"]), entry.get("unit", ""))
+            item_id = int(entry["item_id"])
+            if item_id not in valid_rm_ids:
+                raise ValueError(f"Item {item_id} is not a raw material in BOM '{bom.code}'")
+            qty_val = to_decimal(entry["qty"])
+            if qty_val <= 0:
+                raise ValueError("Issued raw material quantity must be greater than zero")
+            override_map[item_id] = (qty_val, entry.get("unit", ""))
 
     for line in bom.lines:
         if line.line_type != "RAW_MATERIAL":
@@ -211,6 +218,8 @@ def complete_production_run(
 
     if good_pkts <= 0:
         raise ValueError("Actual good packets must be greater than zero")
+    if dmg_pouches < 0 or cartons < 0 or scrap < 0:
+        raise ValueError("Damaged pouches, cartons used, and scrap cannot be negative")
 
     bom = run.bom
     run.actual_good_packets = good_pkts

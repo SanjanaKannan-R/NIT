@@ -24,6 +24,20 @@ export function clearAuthSession(): void {
   localStorage.removeItem(USER_KEY);
 }
 
+export async function logoutSession(): Promise<void> {
+  const token = getStoredToken();
+  clearAuthSession();
+  if (!token) return;
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // ignore network errors during logout
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -44,6 +58,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
+    if (res.status === 401 && path !== "/api/auth/login" && token) {
+      clearAuthSession();
+    }
     let detail = `Request failed (${res.status})`;
     try {
       const data = await res.json();

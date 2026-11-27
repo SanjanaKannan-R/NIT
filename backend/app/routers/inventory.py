@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -53,7 +53,7 @@ def list_balances(
 @router.get("/ledger")
 def list_ledger(
     item_id: int | None = None,
-    limit: int = 200,
+    limit: int = Query(default=200, ge=1, le=500),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("admin", "production", "accountant", "owner")),
 ):

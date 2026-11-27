@@ -1,5 +1,7 @@
 import csv
 import io
+import re
+from xml.sax.saxutils import escape as xml_escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -13,13 +15,29 @@ from app.config import settings
 from app.models import Invoice
 from app.utils.money import paise_to_rupees
 
+_SAFE_NEGATIVE_NUMBER_RE = re.compile(r"^-\d+(?:\.\d+)?$")
+
+
+def _sanitize_spreadsheet_cell(value):
+    """Neutralize CSV/Excel formula injection (CWE-1236) while keeping plain negative numbers intact."""
+    if not isinstance(value, str):
+        return value
+    stripped = value.lstrip(" ")
+    if stripped and stripped[0] in ("=", "+", "-", "@", "\t", "\r"):
+        if _SAFE_NEGATIVE_NUMBER_RE.fullmatch(stripped):
+            return value
+        return f"'{value}"
+    if value and value[0] in ("\t", "\r"):
+        return f"'{value}"
+    return value
+
 
 def _rs(paise: int) -> str:
     return f"Rs. {paise_to_rupees(paise):,.2f}"
 
 
 def generate_invoice_pdf(invoice: Invoice) -> bytes:
-    """Generate a GST-compliant Tax Invoice PDF using ReportLab."""
+    """Generate a GST-compliant Tax Invoice PDF using ReportLab with XML-escaped text."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
     styles = getSampleStyleSheet()
@@ -30,12 +48,13 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     normal = styles["Normal"]
     normal.fontSize = 9
 
-    elements.append(Paragraph(f"<b>TAX INVOICE</b> — {settings.factory_legal_name}", title_style))
+    elements.append(Paragraph(f"<b>TAX INVOICE</b> — {xml_escape(settings.factory_legal_name)}", title_style))
     elements.append(
         Paragraph(
-            f"{settings.factory_address}<br/>"
-            f"<b>GSTIN:</b> {settings.factory_gstin} | <b>State:</b> {settings.factory_state_name} ({settings.factory_state_code}) | "
-            f"<b>Ph:</b> {settings.factory_phone}",
+            f"{xml_escape(settings.factory_address)}<br/>"
+            f"<b>GSTIN:</b> {xml_escape(settings.factory_gstin)} | "
+            f"<b>State:</b> {xml_escape(settings.factory_state_name)} ({xml_escape(settings.factory_state_code)}) | "
+            f"<b>Ph:</b> {xml_escape(settings.factory_phone)}",
             normal,
         )
     )
@@ -134,7 +153,7 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     elements.append(Spacer(1, 8 * mm))
     elements.append(
         Paragraph(
-            f"<i>For {settings.factory_legal_name} — Authorised Signatory (System Generated GST Tax Invoice)</i>",
+            f"<i>For {xml_escape(settings.factory_legal_name)} — Authorised Signatory (System Generated GST Tax Invoice)</i>",
             normal,
         )
     )
@@ -146,8 +165,9 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
 def export_table_csv(headers: list[str], rows: list[list]) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
+    writer.writerow([_sanitize_spreadsheet_cell(str(h)) for h in headers])
+    for row in rows:
+        writer.writerow([_sanitize_spreadsheet_cell(c) for c in row])
     return buf.getvalue().encode("utf-8-sig")
 
 
@@ -159,14 +179,14 @@ def export_table_xlsx(sheet_name: str, headers: list[str], rows: list[list]) -> 
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
 
-    ws.append(headers)
+    ws.append([_sanitize_spreadsheet_cell(str(h)) for h in headers])
     for col_idx in range(1, len(headers) + 1):
         cell = ws.cell(row=1, column=col_idx)
         cell.font = header_font
         cell.fill = header_fill
 
     for row in rows:
-        ws.append(row)
+        ws.append([_sanitize_spreadsheet_cell(c) for c in row])
 
     for col in ws.columns:
         max_len = max((len(str(cell.value or "")) for cell in col), default=10)
@@ -189,8 +209,8 @@ def export_table_pdf(title: str, subtitle: str, headers: list[str], rows: list[l
     )
     styles = getSampleStyleSheet()
     elements = [
-        Paragraph(f"<b>{title}</b>", styles["Heading2"]),
-        Paragraph(subtitle, styles["Normal"]),
+        Paragraph(f"<b>{xml_escape(title)}</b>", styles["Heading2"]),
+        Paragraph(xml_escape(subtitle), styles["Normal"]),
         Spacer(1, 4 * mm),
     ]
 

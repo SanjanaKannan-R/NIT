@@ -35,10 +35,10 @@ export function removeOfflineOrders(clientOrderIds: string[]): void {
   localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
 }
 
-export function cacheSalesCatalog(customers: Customer[], items: Item[]): void {
+export function cacheSalesCatalog(username: string, customers: Customer[], items: Item[]): void {
   try {
     localStorage.setItem(
-      CATALOG_CACHE_KEY,
+      `${CATALOG_CACHE_KEY}:${username}`,
       JSON.stringify({ customers, items, cached_at: new Date().toISOString() })
     );
   } catch {
@@ -46,9 +46,9 @@ export function cacheSalesCatalog(customers: Customer[], items: Item[]): void {
   }
 }
 
-export function loadCachedSalesCatalog(): { customers: Customer[]; items: Item[]; cached_at: string | null } {
+export function loadCachedSalesCatalog(username: string): { customers: Customer[]; items: Item[]; cached_at: string | null } {
   try {
-    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    const raw = localStorage.getItem(`${CATALOG_CACHE_KEY}:${username}`);
     if (!raw) return { customers: [], items: [], cached_at: null };
     return JSON.parse(raw);
   } catch {
