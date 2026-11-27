@@ -2,7 +2,7 @@
 
 A single-entry ERP unifying **field ordering, GST billing, FEFO dispatch, BOM production, FIFO inventory costing, and monthly audit reports** for **Kaveri Traditional Snacks Pvt. Ltd.**
 
-> **Key Docs:** [Technical Design Note & ER Diagram](DESIGN_NOTE.md) · **Demo Video:** _Add unlisted YouTube / Google Drive link here_
+> **Key Docs:** [Technical Design Note & ER Diagram](DESIGN_NOTE.md) · **Demo Video:** (https://drive.google.com/file/d/1OBv-SsrPILnJrN9dCoO3LANPdWZB6iXR/view?usp=sharing)
 
 ---
 
