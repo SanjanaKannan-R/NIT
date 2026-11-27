@@ -514,7 +514,7 @@ export function ProductionPage({ role }: Props) {
               <label className="block text-xs font-semibold text-slate-600 mb-1">Number of Batches</label>
               <input
                 type="number"
-                step="0.5"
+                step="any"
                 min="0.1"
                 value={batches}
                 onChange={(e) => applyBomSelection(selectedBom, e.target.value)}
@@ -562,7 +562,8 @@ export function ProductionPage({ role }: Props) {
                       <div className="flex gap-1.5">
                         <input
                           type="number"
-                          step="0.01"
+                          step="any"
+                          min="0.001"
                           value={val.qty}
                           onChange={(e) =>
                             setRmInputs((prev) => ({
