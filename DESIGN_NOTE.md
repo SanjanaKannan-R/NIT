@@ -1,78 +1,107 @@
 # Technical Design Note — Kaveri Snacks Order-to-Audit ERP
 
-## 1. Architecture & Data Model
+**Architecture Goal:** Single-entry traceability across two linked operational loops (**Sales** and **Production**) converging on an append-only **Stock Ledger**, **Batch Store**, and **Audit Log**.
 
-The system enforces **single-entry traceability**: every business event writes once at the source and flows deterministically into an append-only **Stock Ledger**, **Batch Store**, **GST Invoices/Receivables**, and **Audit Log**.
+- **Precision Rules:** Money is stored as **integer paise** (`BigInteger`, `*_paise`), tax/tolerance percentages as **basis points** (`*_bps`, e.g., `500` = `5.00%`), and physical quantities as `Numeric(18, 6)` mapped to Python `Decimal` with commercial `ROUND_HALF_UP` rounding (`app/utils/money.py`).
+- **FY Document Sequencing & Immutability:** `DOCUMENT_SEQUENCES` assigns collision-safe FY numbers (`ORD/2026-27/0001`, `INV/...`, `PRD/...`, `DSP/...`, `PAY/...`, `CN/...`). Posted invoices cannot be deleted—cancellations issue sequential `CREDIT_NOTES` with optional stock return. Edits, approvals, adjustments, and overheads write before/after JSON snapshots to `AUDIT_LOGS`.
 
-- **Monetary Precision**: All currency amounts are stored as **integer paise** (`BigInteger`, `*_paise`), and tax/rate percentages in **basis points** (`*_bps`, e.g., `500` = `5.00%`), eliminating floating-point drift.
-- **Quantity Precision**: All physical quantities use `Numeric(18, 6)` mapped to Python `Decimal`.
+---
+
+## 1. Data Model & ER Diagram
 
 ```mermaid
 erDiagram
     USERS ||--o{ SALES_ORDERS : places
-    CUSTOMERS ||--o{ SALES_ORDERS : receives
-    SALES_ORDERS ||--o{ SALES_ORDER_LINES : contains
-    SALES_ORDERS ||--o| INVOICES : converts_to
-    INVOICES ||--o{ INVOICE_LINES : contains
-    INVOICES ||--o{ DISPATCHES : ships_via
+    CUSTOMERS ||--o{ SALES_ORDERS : orders
+    CUSTOMERS ||--o{ CUSTOMER_PRICES : special_rates
+    ITEMS ||--o{ CUSTOMER_PRICES : sku_rate
+    SALES_ORDERS ||--o{ SALES_ORDER_LINES : lines
+    SALES_ORDERS ||--o| INVOICES : bills_to
+    INVOICES ||--o{ INVOICE_LINES : lines
+    INVOICES ||--o{ DISPATCHES : ships
+    DISPATCHES ||--o{ DISPATCH_LINES : picks_batch
     INVOICES ||--o{ PAYMENTS : collects
-    INVOICES ||--o{ CREDIT_NOTES : cancelled_by
+    INVOICES ||--o{ CREDIT_NOTES : reverses
 
     ITEMS ||--o{ BOMS : finished_sku
-    BOMS ||--o{ BOM_LINES : requires
-    ITEMS ||--o{ STOCK_BATCHES : tracks_lots
-    ITEMS ||--o{ STOCK_LEDGER : appends_movements
-    STOCK_BATCHES ||--o{ STOCK_LEDGER : lot_trace
-
+    BOMS ||--o{ BOM_LINES : recipe_items
     SUPPLIERS ||--o{ PURCHASES : supplies
-    PURCHASES ||--o{ PURCHASE_LINES : creates_batches
+    PURCHASES ||--o{ PURCHASE_LINES : creates_lots
     BOMS ||--o{ PRODUCTION_RUNS : executes
-    PRODUCTION_RUNS ||--o{ PRODUCTION_RUN_MATERIALS : consumes
-    PRODUCTION_RUNS ||--o{ PRODUCTION_OVERHEADS : absorbs
+    PRODUCTION_RUNS ||--o{ PRODUCTION_RUN_MATERIALS : variance_log
+    PRODUCTION_RUNS ||--o{ PRODUCTION_OVERHEADS : absorbs_cost
+
+    ITEMS ||--o{ STOCK_BATCHES : tracks_lots
+    ITEMS ||--o{ STOCK_LEDGER : appends_deltas
+    STOCK_BATCHES ||--o{ STOCK_LEDGER : lot_trace
+    STOCK_BATCHES ||--o{ DISPATCH_LINES : fefo_allocation
 ```
+
+*(Governance & auth tables omitted from diagram for clarity: `DOCUMENT_SEQUENCES`, `AUDIT_LOGS`, `REVOKED_TOKENS`.)*
 
 ---
 
-## 2. Ledger-Derived Stock & Unit Conversion
+## 2. Ledger-Derived Stock, Coverage & BOM Consumption
 
-### Stock Integrity Invariant
-No item row stores a mutable `stock_on_hand` number. Current stock for any item is always derived from the ledger:
+### Stock Integrity Invariant (`app/services/inventory.py`)
+No `Item` row stores a mutable `stock_on_hand` column. Current stock is always derived dynamically from movements:
 
-$$\text{Balance}(i) = \sum \text{qty\_delta} \quad \text{across } \texttt{stock\_ledger}$$
+```text
+Balance(item) = SUM(stock_ledger.qty_delta)
+Reconciliation: SUM(stock_ledger.qty_delta) == SUM(stock_batches.remaining_qty)
+```
 
-Every receipt (`OPENING`, `PURCHASE`, `PRODUCTION_OUTPUT`, `SALES_RETURN`) creates both a `StockBatch` and a positive `StockLedgerEntry`. Every issue (`PRODUCTION_ISSUE`, `PRODUCTION_WASTAGE`, `DISPATCH`) deducts from `StockBatch.remaining_qty` and appends a negative `StockLedgerEntry` linked by `source_type`, `source_id`, and `source_ref`. Reconciliation continuously verifies $\sum \texttt{stock\_ledger.qty\_delta} = \sum \texttt{stock\_batches.remaining\_qty}$.
+- **Receipts** (`OPENING`, `PURCHASE`, `PRODUCTION_OUTPUT`, `SALES_RETURN`) insert a `StockBatch` and append a positive `StockLedgerEntry`.
+- **Issues** (`PRODUCTION_ISSUE`, `PRODUCTION_WASTAGE`, `DISPATCH`) deduct `StockBatch.remaining_qty` and append a negative `StockLedgerEntry` linked by `(source_type, source_id, source_ref)`.
+- `/api/inventory/reconcile` verifies the ledger-vs-batch invariant across every active item.
 
-### Unit Conversion & BOM Consumption
-`app/utils/units.py` converts inputs (`kg`/`g`, `litre`/`ml`, `piece`/`packet`/`carton`) via exact `Decimal` ratios into each item's canonical `base_unit` (`kg`, `litre`, `piece`, `packet`).
+### Stock Coverage & Order-Driven Planning (`sales.py`, `planning.py`)
+Before approving or invoicing any order, `check_order_stock_coverage` evaluates free sellable stock:
 
-When a **Production Run** executes for $B$ batches:
-1. **Start Run**: Each raw-material `BOMLine` computes $\text{Planned} = \text{qty\_per\_batch} \times B$. Actual issued quantities are converted to `base_unit` and deducted via **FIFO** (`received_date ASC, id ASC`).
-2. **Complete Run**: Actual good packets ($Y_{\text{act}}$), damaged pouches ($W$), and cartons used are recorded. Packaging is deducted (`PRODUCTION_ISSUE` for good packets/cartons + `PRODUCTION_WASTAGE` for damaged pouches), and $+Y_{\text{act}}$ packets enter finished goods (`PRODUCTION_OUTPUT`) with a batch expiry date.
-3. **Variance Check**: For both yield and each BOM material:
-   $$\text{Variance \%} = \frac{\text{Actual} - \text{Planned}}{\text{Planned}} \times 100$$
-   Any item where $|\text{Variance \%}| > 3.00\%$ (configurable per BOM via `variance_tolerance_bps`) is automatically flagged on Floor, Owner, and Production reports.
+```text
+Free Available = Physical Balance − Committed Qty (Approved Orders + Pending Dispatches)
+```
+
+Insufficient stock flags the shortage (`32 pkts` for Distributor B) and blocks full approval. `get_production_plan_from_pending_orders` converts open `net_deficit_packets` into recommended batches via `ceil(net_deficit_packets / expected_yield_packets)`.
+
+### Unit Conversion & BOM Run Lifecycle (`app/utils/units.py`, `app/services/production.py`)
+`convert_to_base_unit` converts `kg ↔ g`, `litre ↔ ml`, and `carton ↔ packet/piece` (using `Item.packets_per_carton`) in exact `Decimal` into each SKU's canonical `base_unit`.
+
+1. **Start Run (`start_production_run`)**: Computes `Planned = qty_per_batch × batches`, accepts actual issued RM overrides, consumes raw stock in **FIFO**, and records `PRODUCTION_ISSUE`.
+2. **Complete Run (`complete_production_run`)**: Issues good packaging (`PRODUCTION_ISSUE` for good pouches/cartons), logs damaged pouches (`PRODUCTION_WASTAGE`), and receives `actual_good_packets` into an expiry-dated finished batch (`PRODUCTION_OUTPUT`).
+3. **Variance Check (`_compute_variance`)**: Flags yield or material variance whenever magnitude exceeds tolerance:
+   ```text
+   Variance (%) = ((Actual − Planned) / Planned) × 100
+   Flagged      = |Variance (%)| > (variance_tolerance_bps / 100)   [default ±3.00%]
+   ```
+4. **Multi-Pack Extensibility**: `BOM.recipe_group` groups pack sizes (e.g., `200 g` and `500 g` under `MURUKKU_TRADITIONAL`) sharing one base recipe family.
 
 ---
 
 ## 3. Costing & Valuation Method
 
-### Valuation: FIFO (First-In, First-Out)
-We chose **FIFO** because packaged food manufacturing tracks physical lot age and expiry; FIFO aligns accounting cost flow with physical inventory rotation (while finished-goods dispatch uses **FEFO** — First-Expiry-First-Out — to minimize shelf-life spoilage).
+### Inventory Valuation: FIFO (Consumption) + FEFO (Dispatch)
+- **FIFO (`received_date ASC, id ASC`)** for raw materials and packaging keeps accounting cost aligned with physical food-lot rotation and purchase prices.
+- **FEFO (`expiry_date ASC NULLS LAST, received_date ASC, id ASC`)** on finished-goods dispatch prioritizes older expiring stock first (in Section 5, `50` opening packets expiring in 30 days dispatch before `100` fresh batch packets expiring in 45 days).
 
-- In the Section 5 benchmark, Flour has opening stock `100 kg @ ₹42/kg` followed by a new purchase `60 kg @ ₹45/kg`. Issuing `40 kg` consumes strictly from the `₹42/kg` opening lot (`₹1,680.00`), leaving `60 kg @ ₹42` and `60 kg @ ₹45` in closing stock (`120 kg`).
-- Cooking oil (`10.5 L @ ₹140 = ₹1,470`) + Spice mix (`1.2 kg @ ₹200 = ₹240`) + Flour (`₹1,680`) = **`₹3,390.00`** raw material cost.
-- Packaging (`188 + 6 = 194` pouches `@ ₹2.50 = ₹485` + `9` cartons `@ ₹15 = ₹135`) = **`₹620.00`**.
+### Overhead Allocation & Unit Cost (`_recalculate_run_costs`)
+Direct floor overheads (`LABOUR`, `GAS_POWER`, `OTHER`) allocate **100% directly to the production run** (`DIRECT_PER_RUN`) and divide across **actual good saleable packets produced** (so yield loss and pouch damage increase actual unit cost).
 
-### Overhead Allocation & Cost per Packet
-Direct floor overheads recorded on a run (Labour `₹1,200` + Gas/Power `₹600` = **`₹1,800.00`**) are allocated 100% to that run and spread across **actual good saleable packets produced** (`188`), so yield loss and damaged packaging are reflected in true unit cost:
+**Section 5 Worked Calculation (`PRD/2026-27/0001`):**
+- **Raw Materials (FIFO):** `40 kg` opening Flour `@ ₹42` (`₹1,680`) + `10.5 L` Oil `@ ₹140` (`₹1,470`) + `1.2 kg` Spice `@ ₹200` (`₹240`) = **`₹3,390.00`** *(new purchase `60 kg @ ₹45` stays intact in closing stock)*.
+- **Packaging (FIFO):** `194` Pouches (`188 good + 6 damaged`) `@ ₹2.50` (`₹485`) + `9` Cartons `@ ₹15` (`₹135`) = **`₹620.00`**.
+- **Direct Overheads:** Labour `₹1,200` + Gas/Power `₹600` = **`₹1,800.00`**.
 
-$$\text{Cost per Packet} = \frac{₹3,390 + ₹620 + ₹1,800}{188} = \frac{₹5,810}{188} = ₹30.9043 \approx ₹30.90$$
+```text
+Actual Cost / Packet = (₹3,390 + ₹620 + ₹1,800) / 188 = ₹5,810 / 188 = ₹30.90
+Gross Margin         = ₹50.00 − ₹30.90 = ₹19.10 / packet (38.20%)
+```
 
-Against a `₹50.00` pre-tax selling price, the run yields a **`₹19.10` (`38.20%`) gross margin per packet**, compared against a theoretical zero-wastage standard BOM cost of **`₹28.85` / packet** (`₹5,770 / 200`).
+Compared against zero-wastage standard BOM cost (`(₹3,970 + ₹1,800) / 200 = ₹28.85/pkt`), wastage and `+0.5 L` excess oil add **`+₹2.05/pkt`**.
 
 ---
 
-## 4. GST Compliance & Audit Trail
+## 4. GST Compliance & Offline Security Boundaries
 
-- **Place of Supply**: Factory state is Tamil Nadu (`33`). Intra-state orders (`33 → 33`) split 5% GST into `2.5% CGST + 2.5% SGST`; inter-state orders (`33 → 29`) apply `5% IGST`.
-- **Immutability**: Posted invoices (`INV/2026-27/...`) are never deleted; cancellations generate sequential Credit Notes (`CN/2026-27/...`) with optional sales-return restocking. All edits, approvals, adjustments, and overhead changes are captured in `audit_logs` with user, role, timestamp, and before/after JSON snapshots.
+- **Place of Supply (`app/utils/gst.py`):** Factory registered in Tamil Nadu (`33`). Intra-state (`33 → 33`) splits 5% GST evenly into `2.5% CGST + 2.5% SGST`; inter-state (`33 → 29`) applies `5% IGST`.
+- **RBAC, Price Integrity & Offline Sync:** `require_roles` + `RevokedToken` enforce endpoint isolation; salesmen cannot override catalog/customer-specific rates server-side; offline orders sync idempotently via unique `client_order_id`.
