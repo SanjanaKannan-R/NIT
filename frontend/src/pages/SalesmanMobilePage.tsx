@@ -11,7 +11,7 @@ import {
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { apiRequest, downloadAuthorizedFile } from "../api/client";
+import { apiRequest, downloadAuthorizedFile, getStoredToken } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import {
   OfflineOrderDraft,
@@ -74,6 +74,7 @@ export function SalesmanMobilePage({ user, activeTab, offlineSimulated, onQueueC
 
   async function loadData() {
     refreshQueueState();
+    if (!getStoredToken()) return;
     if (isOffline) {
       const cached = loadCachedSalesCatalog();
       if (cached.customers.length) setCustomers(cached.customers);

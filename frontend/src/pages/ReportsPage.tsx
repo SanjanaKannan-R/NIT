@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FileSpreadsheet } from "lucide-react";
 import { apiRequest, downloadAuthorizedFile } from "../api/client";
 import { formatINR, formatQty } from "../utils/format";
@@ -12,10 +12,10 @@ export function ReportsPage() {
   const [startDate, setStartDate] = useState(monthStart);
   const [endDate, setEndDate] = useState(today);
   const [tab, setTab] = useState<ReportTab>("sales");
-  const [data, setData] = useState<any>(null);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState<{ tab: ReportTab; data: any; auditLogs: any[] } | null>(null);
+  const [loading, setLoading] = useState(true);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const reqIdRef = useRef(0);
 
   function applyPreset(preset: "today" | "month" | "30d" | "fy") {
     const now = new Date();
@@ -37,29 +37,42 @@ export function ReportsPage() {
     }
   }
 
-  async function fetchReport() {
+  async function fetchReport(targetTab: ReportTab) {
+    const myReqId = ++reqIdRef.current;
     setLoading(true);
     setErrMsg(null);
     try {
-      if (tab === "audit") {
+      if (targetTab === "audit") {
         const logs = await apiRequest<any[]>("/api/audit?limit=150");
-        setAuditLogs(logs);
+        if (myReqId === reqIdRef.current) {
+          setLoaded({ tab: targetTab, data: null, auditLogs: logs });
+        }
       } else {
         const res = await apiRequest<any>(
-          `/api/reports/${tab}?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`
+          `/api/reports/${targetTab}?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`
         );
-        setData(res);
+        if (myReqId === reqIdRef.current) {
+          setLoaded({ tab: targetTab, data: res, auditLogs: [] });
+        }
       }
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : "Failed to load report");
+      if (myReqId === reqIdRef.current) {
+        setErrMsg(err instanceof Error ? err.message : "Failed to load report");
+      }
     } finally {
-      setLoading(false);
+      if (myReqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    fetchReport();
+    fetchReport(tab);
   }, [tab, startDate, endDate]);
+
+  const isTabReady = !loading && loaded?.tab === tab;
+  const data = isTabReady ? loaded.data : null;
+  const auditLogs = isTabReady ? loaded.auditLogs : [];
 
   function exportReport(exportType: string, fmt: "xlsx" | "csv" | "pdf") {
     const url = `/api/reports/export/${exportType}?fmt=${fmt}&start_date=${encodeURIComponent(
@@ -732,30 +745,34 @@ export function ReportsPage() {
       )}
 
       {/* 7. AUDIT TRAIL */}
-      {!loading && tab === "audit" && (
+      {isTabReady && tab === "audit" && (
         <div className="bg-white rounded-2xl border overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 border-b text-slate-600">
-              <tr>
-                <th className="text-left px-3 py-2">Timestamp</th>
-                <th className="text-left px-3 py-2">User (Role)</th>
-                <th className="text-left px-3 py-2">Entity</th>
-                <th className="text-left px-3 py-2">Action</th>
-                <th className="text-left px-3 py-2">Summary</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {auditLogs.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-3 py-2 whitespace-nowrap text-slate-500">{a.created_at.slice(0, 19).replace("T", " ")}</td>
-                  <td className="px-3 py-2 font-medium">{a.username} ({a.user_role})</td>
-                  <td className="px-3 py-2 font-mono">{a.entity_type} #{a.entity_id}</td>
-                  <td className="px-3 py-2 font-semibold">{a.action}</td>
-                  <td className="px-3 py-2">{a.summary}</td>
+          {auditLogs.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">No audit trail events recorded yet.</div>
+          ) : (
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b text-slate-600">
+                <tr>
+                  <th className="text-left px-3 py-2">Timestamp</th>
+                  <th className="text-left px-3 py-2">User (Role)</th>
+                  <th className="text-left px-3 py-2">Entity</th>
+                  <th className="text-left px-3 py-2">Action</th>
+                  <th className="text-left px-3 py-2">Summary</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {auditLogs.map((a) => (
+                  <tr key={a.id}>
+                    <td className="px-3 py-2 whitespace-nowrap text-slate-500">{a.created_at.slice(0, 19).replace("T", " ")}</td>
+                    <td className="px-3 py-2 font-medium">{a.username} ({a.user_role})</td>
+                    <td className="px-3 py-2 font-mono">{a.entity_type} #{a.entity_id}</td>
+                    <td className="px-3 py-2 font-semibold">{a.action}</td>
+                    <td className="px-3 py-2">{a.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

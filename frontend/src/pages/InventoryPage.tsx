@@ -316,8 +316,8 @@ export function InventoryPage({ role }: Props) {
                     ) : (
                       b.batches.map((bt) => (
                         <tr key={bt.id}>
-                          <td className="px-2.5 py-1.5 font-mono text-[11px]">{bt.batch_number}</td>
-                          <td className="px-2.5 py-1.5 text-slate-600">
+                          <td className="px-2.5 py-1.5 font-mono text-[11px] whitespace-nowrap">{bt.batch_number}</td>
+                          <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
                             {bt.received_date}
                             {bt.expiry_date ? ` → Exp: ${bt.expiry_date}` : ""}
                           </td>
@@ -376,7 +376,7 @@ export function InventoryPage({ role }: Props) {
                         {e.movement_type}
                       </span>
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11px]">{e.batch_number || "-"}</td>
+                    <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">{e.batch_number || "-"}</td>
                     <td className={`px-3 py-2 text-right font-bold ${pos ? "text-emerald-700" : "text-rose-700"}`}>
                       {pos ? `+${formatQty(e.qty_delta)}` : formatQty(e.qty_delta)} {e.base_unit}
                     </td>

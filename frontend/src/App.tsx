@@ -11,6 +11,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { clearAuthSession, getStoredToken, getStoredUser } from "./api/client";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout, NavItem } from "./components/Layout";
 import { loadOfflineQueue } from "./offline/queue";
 import { AdminBillingPage } from "./pages/AdminBillingPage";
@@ -105,26 +106,28 @@ export function App() {
       onToggleOffline={() => setOfflineSimulated((v) => !v)}
       pendingSyncCount={pendingSyncCount}
     >
-      {user.role === "salesman" && (
-        <SalesmanMobilePage
-          user={user}
-          activeTab={currentTab}
-          offlineSimulated={offlineSimulated}
-          onQueueCountChange={setPendingSyncCount}
-        />
-      )}
+      <ErrorBoundary resetKey={`${user.username}:${currentTab}`}>
+        {user.role === "salesman" && (
+          <SalesmanMobilePage
+            user={user}
+            activeTab={currentTab}
+            offlineSimulated={offlineSimulated}
+            onQueueCountChange={setPendingSyncCount}
+          />
+        )}
 
-      {user.role !== "salesman" && (
-        <>
-          {currentTab === "orders" && <AdminOrdersPage onNavigateTab={setActiveTab} />}
-          {currentTab === "billing" && <AdminBillingPage role={user.role} />}
-          {currentTab === "production" && <ProductionPage role={user.role} />}
-          {currentTab === "inventory" && <InventoryPage role={user.role} />}
-          {currentTab === "masters" && <MastersPage />}
-          {currentTab === "reports" && <ReportsPage />}
-          {currentTab === "owner" && <OwnerDashboardPage />}
-        </>
-      )}
+        {user.role !== "salesman" && (
+          <>
+            {currentTab === "orders" && <AdminOrdersPage onNavigateTab={setActiveTab} />}
+            {currentTab === "billing" && <AdminBillingPage role={user.role} />}
+            {currentTab === "production" && <ProductionPage role={user.role} />}
+            {currentTab === "inventory" && <InventoryPage role={user.role} />}
+            {currentTab === "masters" && <MastersPage />}
+            {currentTab === "reports" && <ReportsPage />}
+            {currentTab === "owner" && <OwnerDashboardPage />}
+          </>
+        )}
+      </ErrorBoundary>
     </Layout>
   );
 }
