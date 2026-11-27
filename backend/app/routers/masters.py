@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user, record_audit, require_roles
 from app.database import get_db
 from app.models import BOM, BOMLine, Customer, CustomerPrice, Item, Supplier, User
-from app.schemas import BOMCreate, CustomerCreate, ItemCreate, SupplierCreate
+from app.schemas import BOMCreate, CustomerCreate, CustomerPriceIn, ItemCreate, SupplierCreate
 from app.services.inventory import get_item_balance
 
 router = APIRouter(prefix="/api/masters", tags=["masters"])
@@ -265,3 +265,60 @@ def create_bom(
     db.commit()
     db.refresh(bom)
     return _serialize_bom(bom)
+
+
+@router.post("/customer-prices", status_code=201)
+def upsert_customer_price(
+    payload: CustomerPriceIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin")),
+):
+    cust = db.get(Customer, payload.customer_id)
+    if not cust:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    item = db.get(Item, payload.item_id)
+    if not item or item.category != "FINISHED_GOOD":
+        raise HTTPException(status_code=404, detail="Finished good item not found")
+
+    existing = db.execute(
+        select(CustomerPrice).where(
+            CustomerPrice.customer_id == cust.id,
+            CustomerPrice.item_id == item.id,
+        )
+    ).scalar_one_or_none()
+
+    if existing:
+        existing.special_price_paise = payload.special_price_paise
+        existing.min_qty = payload.min_qty
+        existing.scheme_note = payload.scheme_note
+        existing.is_active = True
+        cp = existing
+    else:
+        cp = CustomerPrice(
+            customer_id=cust.id,
+            item_id=item.id,
+            special_price_paise=payload.special_price_paise,
+            min_qty=payload.min_qty,
+            scheme_note=payload.scheme_note,
+            is_active=True,
+        )
+        db.add(cp)
+    db.flush()
+    record_audit(
+        db,
+        entity_type="CUSTOMER_PRICE",
+        entity_id=cp.id,
+        action="UPSERT",
+        user=user,
+        summary=f"Set special price ₹{cp.special_price_paise / 100:.2f} for {cust.name} / {item.name} (min {cp.min_qty} pkts)",
+    )
+    db.commit()
+    db.refresh(cp)
+    return {
+        "id": cp.id,
+        "customer_id": cp.customer_id,
+        "item_id": cp.item_id,
+        "special_price_paise": cp.special_price_paise,
+        "min_qty": str(cp.min_qty),
+        "scheme_note": cp.scheme_note,
+    }

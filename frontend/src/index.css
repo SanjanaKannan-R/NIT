@@ -4,7 +4,17 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    @apply bg-slate-50 text-slate-900 font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  input,
+  select,
+  textarea {
+    @apply transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

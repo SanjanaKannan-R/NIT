@@ -189,3 +189,11 @@ class StockAdjustmentIn(BaseModel):
     qty_delta: Decimal
     reason: str = Field(..., min_length=3)
     unit_cost_paise: int | None = None
+
+
+class CustomerPriceIn(BaseModel):
+    customer_id: int
+    item_id: int
+    special_price_paise: int = Field(..., gt=0)
+    min_qty: Decimal = Decimal("1")
+    scheme_note: str | None = None

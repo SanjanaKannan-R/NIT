@@ -15,9 +15,31 @@ export function ReportsPage() {
   const [data, setData] = useState<any>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  function applyPreset(preset: "today" | "month" | "30d" | "fy") {
+    const now = new Date();
+    const end = now.toISOString().slice(0, 10);
+    if (preset === "today") {
+      setStartDate(end);
+      setEndDate(end);
+    } else if (preset === "month") {
+      setStartDate(`${end.slice(0, 8)}01`);
+      setEndDate(end);
+    } else if (preset === "30d") {
+      const d = new Date(now.getTime() - 29 * 86400000);
+      setStartDate(d.toISOString().slice(0, 10));
+      setEndDate(end);
+    } else {
+      const yr = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+      setStartDate(`${yr}-04-01`);
+      setEndDate(end);
+    }
+  }
 
   async function fetchReport() {
     setLoading(true);
+    setErrMsg(null);
     try {
       if (tab === "audit") {
         const logs = await apiRequest<any[]>("/api/audit?limit=150");
@@ -28,6 +50,8 @@ export function ReportsPage() {
         );
         setData(res);
       }
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Failed to load report");
     } finally {
       setLoading(false);
     }
@@ -57,23 +81,46 @@ export function ReportsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs">
-          <span className="font-semibold text-slate-600">Date Range:</span>
+        <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl px-3 py-2 text-xs shadow-xs">
+          <div className="flex gap-1 mr-1">
+            {[
+              { id: "today", label: "Today" },
+              { id: "month", label: "This Month" },
+              { id: "30d", label: "30 Days" },
+              { id: "fy", label: "FY 26-27" },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p.id as "today" | "month" | "30d" | "fy")}
+                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold text-slate-700"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <span className="font-semibold text-slate-600">Range:</span>
           <input
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="border rounded px-2 py-1"
+            className="border rounded-lg px-2 py-1"
           />
           <span>to</span>
           <input
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className="border rounded px-2 py-1"
+            className="border rounded-lg px-2 py-1"
           />
         </div>
       </div>
+
+      {errMsg && (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 text-xs font-medium">
+          {errMsg}
+        </div>
+      )}
 
       {/* Report Tabs + Export Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2">

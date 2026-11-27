@@ -120,3 +120,60 @@ def test_credit_note_cancellation_and_restock(client):
     # Audit log contains cancellation entry
     audits = client.get("/api/audit", headers=admin_hdr).json()
     assert any(a["action"] == "CANCEL_CREDIT_NOTE" for a in audits)
+
+
+def test_customer_special_price_and_partial_dispatch(client):
+    admin_hdr = auth_headers(client, "admin")
+    sales_b_hdr = auth_headers(client, "salesman_b")
+    items = {i["sku"]: i for i in client.get("/api/masters/items", headers=admin_hdr).json()}
+    customers = {c["name"]: c for c in client.get("/api/masters/customers", headers=admin_hdr).json()}
+    fg_id = items["FG-MURUKKU-200"]["id"]
+    dist_b_id = customers["Distributor B"]["id"]
+
+    # Set special customer price Rs 47.50 for >= 20 pkts
+    cp_resp = client.post(
+        "/api/masters/customer-prices",
+        headers=admin_hdr,
+        json={
+            "customer_id": dist_b_id,
+            "item_id": fg_id,
+            "special_price_paise": 4750,
+            "min_qty": "20",
+            "scheme_note": "Distributor Bulk Rate",
+        },
+    )
+    assert cp_resp.status_code == 201
+
+    ord_resp = client.post(
+        "/api/orders",
+        headers=sales_b_hdr,
+        json={
+            "customer_id": dist_b_id,
+            "lines": [{"item_id": fg_id, "qty": "30", "unit": "packet"}],
+        },
+    )
+    assert ord_resp.status_code == 201
+    assert ord_resp.json()["lines"][0]["unit_price_paise"] == 4750
+
+    inv_resp = client.post(f"/api/orders/{ord_resp.json()['id']}/invoice", headers=admin_hdr)
+    assert inv_resp.status_code == 201
+    inv_id = inv_resp.json()["invoice_id"]
+
+    # Partial dispatch 12 of 30 packets, then remaining 18 packets
+    invoices = client.get("/api/invoices", headers=admin_hdr).json()
+    inv_line_id = next(i for i in invoices if i["id"] == inv_id)["lines"][0]["id"]
+    p1 = client.post(
+        f"/api/invoices/{inv_id}/dispatch",
+        headers=admin_hdr,
+        json={"lines": [{"invoice_line_id": inv_line_id, "qty_packets": "12"}]},
+    )
+    assert p1.status_code == 201
+    assert p1.json()["dispatch_status"] == "PARTIAL"
+
+    p2 = client.post(
+        f"/api/invoices/{inv_id}/dispatch",
+        headers=admin_hdr,
+        json={"lines": [{"invoice_line_id": inv_line_id, "qty_packets": "18"}]},
+    )
+    assert p2.status_code == 201
+    assert p2.json()["dispatch_status"] == "DISPATCHED"

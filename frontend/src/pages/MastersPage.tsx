@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Tag, Trash2 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { BOM, Customer, Item, Supplier } from "../types";
 import { formatINR, formatQty, rupeesInputToPaise } from "../utils/format";
@@ -61,6 +61,13 @@ export function MastersPage() {
   const [bomYield, setBomYield] = useState("80");
   const [bomTolerancePct, setBomTolerancePct] = useState("3");
   const [bomLines, setBomLines] = useState<BomLineDraft[]>([]);
+
+  // Customer special price modal
+  const [priceCust, setPriceCust] = useState<Customer | null>(null);
+  const [spItemId, setSpItemId] = useState<string>("");
+  const [spPriceInr, setSpPriceInr] = useState("47.50");
+  const [spMinQty, setSpMinQty] = useState("100");
+  const [spNote, setSpNote] = useState("Bulk Scheme");
 
   async function loadAll() {
     const [it, bm, cu, su] = await Promise.all([
@@ -604,7 +611,9 @@ export function MastersPage() {
                   <th className="text-left px-3 py-2.5">Type</th>
                   <th className="text-left px-3 py-2.5">GSTIN</th>
                   <th className="text-left px-3 py-2.5">Place of Supply</th>
+                  <th className="text-left px-3 py-2.5">Special Schemes</th>
                   <th className="text-left px-3 py-2.5">Phone</th>
+                  <th className="text-right px-3 py-2.5">Pricing</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -614,7 +623,35 @@ export function MastersPage() {
                     <td className="px-3 py-2">{c.customer_type}</td>
                     <td className="px-3 py-2 font-mono">{c.gstin || "Unregistered"}</td>
                     <td className="px-3 py-2">{c.state_name} ({c.state_code})</td>
+                    <td className="px-3 py-2">
+                      {c.special_prices.length === 0 ? (
+                        <span className="text-slate-400">List Price</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {c.special_prices.map((sp) => {
+                            const it = items.find((i) => i.id === sp.item_id);
+                            return (
+                              <span key={sp.item_id} className="px-2 py-0.5 rounded bg-orange-50 text-brand-700 border border-orange-200 text-[11px] font-semibold">
+                                {it?.name || `Item #${sp.item_id}`}: {formatINR(sp.special_price_paise)} (≥{formatQty(sp.min_qty)})
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2">{c.phone || "-"}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPriceCust(c);
+                          if (!spItemId && finishedItems.length > 0) setSpItemId(String(finishedItems[0].id));
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-700"
+                      >
+                        <Tag className="w-3 h-3 text-brand-600" /> Set Price
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -672,6 +709,69 @@ export function MastersPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {priceCust && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBanner(null);
+              try {
+                await apiRequest("/api/masters/customer-prices", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    customer_id: priceCust.id,
+                    item_id: Number(spItemId),
+                    special_price_paise: rupeesInputToPaise(spPriceInr),
+                    min_qty: spMinQty,
+                    scheme_note: spNote.trim() || null,
+                  }),
+                });
+                setBanner({ type: "ok", text: `Saved special price for ${priceCust.name}.` });
+                setPriceCust(null);
+                await loadAll();
+              } catch (err) {
+                setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to save customer price" });
+              }
+            }}
+            className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-2xl border border-slate-200 text-xs"
+          >
+            <h3 className="font-bold text-base text-slate-900">Special Price / Scheme — {priceCust.name}</h3>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Finished Product</label>
+              <select value={spItemId} onChange={(e) => setSpItemId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required>
+                {finishedItems.map((fi) => (
+                  <option key={fi.id} value={fi.id}>
+                    {fi.name} (List: {formatINR(fi.selling_price_paise)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Special Rate (₹ / pkt)</label>
+                <input type="number" step="0.01" value={spPriceInr} onChange={(e) => setSpPriceInr(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold" required />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Min Qty (Packets)</label>
+                <input type="number" step="1" value={spMinQty} onChange={(e) => setSpMinQty(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Scheme Note (optional)</label>
+              <input value={spNote} onChange={(e) => setSpNote(e.target.value)} placeholder="e.g. Distributor 5% Bulk Discount" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setPriceCust(null)} className="px-3 py-1.5 rounded-xl border">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-1.5 rounded-xl bg-brand-600 text-white font-semibold">
+                Save Scheme Rate
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
